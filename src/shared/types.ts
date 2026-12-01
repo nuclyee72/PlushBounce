@@ -110,6 +110,8 @@ export type Config = {
     hoverFade: boolean;
     /** 가장 흐려졌을 때의 투명도 (0..1). */
     hoverFadeMax: number;
+    /** 타이핑하는 동안 그 창과 겹치는 인형을 흐리게 한다 (펫 모드). */
+    typingFade: boolean;
   };
   motion: {
     sync: "onset" | "tempo";
@@ -163,6 +165,9 @@ export type AudioSession = { pid: number; name: string; display: string };
 
 /** 마우스 위치 (stage 창 기준 비율). null = 알 수 없음/꺼짐. */
 export type CursorPos = { x: number; y: number } | null;
+
+/** 타이핑 중인 창의 상자 (stage 창 기준 비율). 타이핑 중이 아니면 null. */
+export type TypingRect = { x: number; y: number; w: number; h: number } | null;
 
 export type ConfigChanged = { config: Config; origin: string };
 

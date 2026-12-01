@@ -87,6 +87,8 @@ export class StageRenderer {
   private clock: BeatClock = { period: null, lastBeat: 0 };
   /** 마우스 위치 (창 기준 비율). null = 모른다. */
   private mouse: { x: number; y: number } | null = null;
+  /** 타이핑 중인 창의 상자 (stage 창 기준 비율). 타이핑 중이 아니면 null. */
+  private typing: { x: number; y: number; w: number; h: number } | null = null;
   /** 자동 움직임의 위상 (빠르기를 바꿔도 튀지 않도록 쌓아 간다). */
   private idlePhase = 0;
   /** 이 시각까지는 소리와 상관없이 자동 움직임을 보여 준다 (설정을 바꾸는 동안 미리보기). */
@@ -220,6 +222,12 @@ export class StageRenderer {
   /** 마우스 위치 (stage 창 기준 비율). 가까운 인형이 흐려진다. */
   setMouse(p: { x: number; y: number } | null): void {
     this.mouse = p;
+    this.dirty = true;
+  }
+
+  /** 타이핑 중인 창의 상자 (stage 창 기준 비율). 겹치거나 가까운 인형이 흐려진다. */
+  setTyping(r: { x: number; y: number; w: number; h: number } | null): void {
+    this.typing = r;
     this.dirty = true;
   }
 
@@ -429,11 +437,13 @@ export class StageRenderer {
   };
 
   /**
-   * 마우스 근처의 인형을 흐리게 한다: 거리에 따라 부드럽게, 시간에 따라 천천히.
+   * 마우스 근처·타이핑 중인 창과 겹치는 인형을 흐리게 한다: 거리에 따라 부드럽게, 시간에 따라 천천히.
    * 편집 중이거나 미리보기에서는 하지 않는다. 아직 바뀌는 중이면 true.
    */
   private fade(cfg: Config, dt: number): boolean {
-    const on = cfg.display.hoverFade !== false && !this.editing && !this.opts.preview && this.mouse !== null;
+    const live = !this.editing && !this.opts.preview;
+    const mouse = live && cfg.display.hoverFade !== false ? this.mouse : null;
+    const typing = live && cfg.display.typingFade !== false ? this.typing : null;
     const max = Math.min(1, Math.max(0, cfg.display.hoverFadeMax ?? 0.7));
     let changing = false;
     for (const d of this.drawOrder) {
@@ -441,17 +451,23 @@ export class StageRenderer {
       if (!s) continue;
       let target = 1;
       const p = this.shown.get(d.id) ?? this.placed.get(d.id);
-      if (on && p && max > 0) {
+      if ((mouse || typing) && p && max > 0) {
         const h = p.scale * this.h;
         const w = h * d.aspect;
-        const mx = this.mouse!.x * this.w;
-        const my = this.mouse!.y * this.h;
         const px = p.x * this.w;
         const py = p.y * this.h;
-        const dx = Math.max(px - w / 2 - mx, 0, mx - (px + w / 2));
-        const dy = Math.max(py - h - my, 0, my - py);
+        // 인형 상자에서 상자 (x0..x1, y0..y1)까지의 거리.
+        const dist = (x0: number, y0: number, x1: number, y1: number) =>
+          Math.hypot(Math.max(px - w / 2 - x1, 0, x0 - (px + w / 2)), Math.max(py - h - y1, 0, y0 - py));
         const reach = HOVER_REACH_PX + HOVER_REACH_H * h;
-        const near = 1 - Math.min(1, Math.hypot(dx, dy) / reach);
+        let gap = Infinity;
+        if (mouse) gap = dist(mouse.x * this.w, mouse.y * this.h, mouse.x * this.w, mouse.y * this.h);
+        if (typing) {
+          const tx = typing.x * this.w;
+          const ty = typing.y * this.h;
+          gap = Math.min(gap, dist(tx, ty, tx + typing.w * this.w, ty + typing.h * this.h));
+        }
+        const near = 1 - Math.min(1, gap / reach);
         target = 1 - max * near * near * (3 - 2 * near);
       }
       const diff = target - s.alpha;

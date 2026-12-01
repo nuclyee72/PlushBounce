@@ -1,4 +1,4 @@
-import { api, imageUrl, onAudioFrame, onConfigChanged, onCursor, onRuntimeChanged } from "../shared/api";
+import { api, imageUrl, onAudioFrame, onConfigChanged, onCursor, onRuntimeChanged, onTyping } from "../shared/api";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StageRenderer } from "./renderer";
 
@@ -20,6 +20,7 @@ async function main() {
   });
   await onRuntimeChanged((r) => renderer.setEditing(r.editMode));
   await onCursor((p) => renderer.setMouse(p));
+  await onTyping((r) => renderer.setTyping(r));
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") void api.setEditMode(false);

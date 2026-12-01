@@ -60,12 +60,21 @@
   {/if}
 </div>
 
-<!-- 마우스가 가까이 오면 인형이 흐려진다 (인형 뒤의 것을 누르기 쉽게). 슬라이더는 가장 흐려졌을 때. -->
+<!-- 마우스가 가까이 오거나 타이핑하는 동안 그 창과 겹치면 인형이 흐려진다 (인형 뒤의 것을 누르거나 쓰는 글자를 보기 쉽게).
+     슬라이더는 가장 흐려졌을 때로, 둘이 함께 쓴다. 타이핑은 펫 모드에서만. -->
 <div class="row">
   <button class:on={cfg.display.hoverFade !== false} aria-pressed={cfg.display.hoverFade !== false} onclick={() => commit((c) => (c.display.hoverFade = c.display.hoverFade === false))}
     ><Icon name="eye" />Fade near mouse</button
   >
-  <label class="field" class:muted={cfg.display.hoverFade === false}
+  {#if !wallpaper}
+    <button
+      class:on={cfg.display.typingFade !== false}
+      aria-pressed={cfg.display.typingFade !== false}
+      title="Fade dolls over the window you're typing in"
+      onclick={() => commit((c) => (c.display.typingFade = c.display.typingFade === false))}><Icon name="keyboard" />Fade while typing</button
+    >
+  {/if}
+  <label class="field" class:muted={cfg.display.hoverFade === false && (wallpaper || cfg.display.typingFade === false)}
     >Most transparent<Slider
       lo="Barely"
       hi="Invisible"
@@ -73,7 +82,12 @@
       max={1}
       step={0.01}
       value={cfg.display.hoverFadeMax ?? 0.7}
-      oninput={(v) => commit((c) => ((c.display.hoverFadeMax = v), (c.display.hoverFade = true)))}
+      oninput={(v) =>
+        commit((c) => {
+          c.display.hoverFadeMax = v;
+          // 둘 다 꺼져 있을 때 슬라이더를 움직이면 마우스 쪽을 켠다.
+          if (c.display.hoverFade === false && c.display.typingFade === false) c.display.hoverFade = true;
+        })}
     /></label
   >
   <span class="pct">{Math.round((cfg.display.hoverFadeMax ?? 0.7) * 100)}%</span>

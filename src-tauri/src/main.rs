@@ -92,6 +92,7 @@ fn main() {
             window::stage::rebuild(&handle, &state);
             audio::start(handle.clone(), state.clone());
             window::cursor::start(handle.clone(), state.clone());
+            window::typing::start(handle.clone(), state.clone());
             actions::handle_args(&handle, &state, std::env::args().collect());
             updater::init(&handle);
 

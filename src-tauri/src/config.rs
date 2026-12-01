@@ -106,6 +106,9 @@ pub struct DisplayCfg {
     /// 가장 흐려졌을 때의 투명도 (0 = 그대로, 1 = 안 보임).
     #[serde(default = "default_hover_fade_max")]
     pub hover_fade_max: f32,
+    /// 타이핑하는 동안 그 창과 겹치는 인형을 흐리게 한다 (펫 모드). 흐려지는 정도는 `hover_fade_max`.
+    #[serde(default = "yes")]
+    pub typing_fade: bool,
 }
 
 pub const DEFAULT_HOVER_FADE_MAX: f32 = 0.7;
@@ -320,6 +323,7 @@ impl Config {
                 background: Background::None,
                 hover_fade: true,
                 hover_fade_max: DEFAULT_HOVER_FADE_MAX,
+                typing_fade: true,
             },
             motion: MotionCfg {
                 sync: Sync::Onset,
@@ -594,6 +598,7 @@ mod tests {
         o["audio"].as_object_mut().unwrap().remove("autoGate");
         o["display"].as_object_mut().unwrap().remove("hoverFade");
         o["display"].as_object_mut().unwrap().remove("hoverFadeMax");
+        o["display"].as_object_mut().unwrap().remove("typingFade");
         o["motion"].as_object_mut().unwrap().remove("idleAmount");
         o["motion"].as_object_mut().unwrap().remove("idleSpeed");
         for d in o["dolls"].as_array_mut().unwrap() {
@@ -610,6 +615,7 @@ mod tests {
         assert_eq!(old.audio.gate_db, DEFAULT_GATE_DB);
         assert!(!old.audio.auto_gate);
         assert!(old.display.hover_fade && old.display.hover_fade_max == DEFAULT_HOVER_FADE_MAX);
+        assert!(old.display.typing_fade);
         assert!(old.motion.idle_amount == DEFAULT_IDLE_AMOUNT && old.motion.idle_speed == 1.0);
         let saved = serde_json::to_value(&old).unwrap();
         assert!(saved.get("layout").is_none() && saved.get("lines").is_some());

@@ -1,5 +1,6 @@
 pub mod control;
 pub mod cursor;
+pub mod typing;
 pub mod stage;
 pub mod tray;
 #[cfg(windows)]

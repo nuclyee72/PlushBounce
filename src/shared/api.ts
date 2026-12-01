@@ -8,6 +8,7 @@ import type {
   CursorPos,
   MonitorInfo,
   Runtime,
+  TypingRect,
   UpdateInfo,
   UpdateProgress,
 } from "./types";
@@ -46,6 +47,9 @@ export const onConfigChanged = (cb: (c: ConfigChanged) => void): Promise<Unliste
 
 export const onCursor = (cb: (p: CursorPos) => void): Promise<UnlistenFn> =>
   listen<CursorPos>("cursor", (e) => cb(e.payload));
+
+export const onTyping = (cb: (r: TypingRect) => void): Promise<UnlistenFn> =>
+  listen<TypingRect>("typing", (e) => cb(e.payload));
 
 export const onRuntimeChanged = (cb: (r: Runtime) => void): Promise<UnlistenFn> =>
   listen<Runtime>("runtime-changed", (e) => cb(e.payload));
