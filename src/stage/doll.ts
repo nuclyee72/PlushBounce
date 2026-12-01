@@ -1,5 +1,16 @@
 import { Pulse, Spring } from "./spring";
 
+/** Hop: 가장 높이(1) 뛸 때 공중에 있는 시간(초). 낮게 뛰면 그만큼 짧다 (√높이에 비례). */
+const HOP_AIR_S = 0.3;
+const HOP_V0 = 4 / HOP_AIR_S;
+const HOP_G = (2 * HOP_V0) / HOP_AIR_S;
+/** 이보다 얕게 쭈그러졌다 펴지면 뛰지 않는다. */
+const HOP_MIN_DEPTH = 0.15;
+/** 공중 시간은 최근 움직임 간격의 이 비율까지 (소리가 촘촘하면 낮게 뛰어 다음 소리 전에 내려온다). */
+const HOP_AIR_PART = 0.6;
+/** 공중에서는 이 높이 아래로 내려오는 중일 때만 다시 뛴다 (높이 떠 있는 채로 계속 떠 있지 않게). */
+const HOP_RELAUNCH_BELOW = 0.1;
+
 /** 화면에 그려지는 인형 하나의 런타임 상태 (이미지 + 스프링). */
 export class DollSprite {
   readonly spring = new Spring();
@@ -73,6 +84,15 @@ export class DollSprite {
   /** 노래가 나오는 중: 기운 자리에서 기다린다. false면 가운데로 돌아온다 (렌더러가 정한다). */
   holdLean = true;
 
+  // ── 뛰기(Hop) ──
+  // 쭈그러졌다가 다시 펴지기 시작하는 순간(소리 직후) 뛰어오른다. 높이는 쭈그러진 깊이(세기)에 비례하고,
+  // 공중에서는 포물선(중력)으로 움직인다. 다음 박의 쭈그러짐이 착지해서 웅크리는 모습이 된다.
+  /** 지금 높이 (0 = 바닥, 1 = 가장 높이 뛸 때)와 위로 향하는 속도. */
+  private hopPos = 0;
+  private hopVel = 0;
+  /** 지난 움직임(쭈그러졌다 펴짐)에서 지난 시간(초). 뛰지 않은 움직임도 센다. */
+  private sinceMove = Infinity;
+
   step(dt: number): void {
     // 가만히 펴져 있는 동안에도 시간은 흘러야 한다 (소리가 끊기면 평소 자세로 돌아간다).
     if (!this.spring.resting) this.spring.step(dt);
@@ -92,7 +112,27 @@ export class DollSprite {
     } else if (x < this.leanExt) this.leanExt = x;
     else if (x > this.leanExt + LEAN_STEP) {
       this.leanRising = true;
+      // 가장 쭈그러졌던 곳에서 펴지기 시작했다: 뛴다 (바닥에 있거나 거의 내려왔을 때만).
+      const depth = -this.leanExt;
+      const grounded = this.hopPos === 0 || (this.hopPos < HOP_RELAUNCH_BELOW && this.hopVel < 0);
+      if (depth > HOP_MIN_DEPTH && grounded) {
+        // 공중 시간 = HOP_AIR_S·√높이 ≤ 최근 움직임 간격의 HOP_AIR_PART.
+        const fit = (HOP_AIR_PART * this.sinceMove) / HOP_AIR_S;
+        const height = Math.min(1, depth, fit * fit);
+        this.hopVel = Math.max(this.hopVel, Math.sqrt(2 * HOP_G * height));
+      }
+      this.sinceMove = 0;
       this.leanExt = x;
+    }
+    this.sinceMove += dt;
+    if (this.hopPos > 0 || this.hopVel > 0) {
+      const h = Math.min(dt, 0.1);
+      this.hopPos += this.hopVel * h - 0.5 * HOP_G * h * h;
+      this.hopVel -= HOP_G * h;
+      if (this.hopPos <= 0) {
+        this.hopPos = 0;
+        this.hopVel = 0;
+      }
     }
     if (!this.holdLean) this.leanTarget = 0;
     // 덜 감쇠된 용수철로 따라간다 (튀어 가서 살짝 넘쳤다가 자리 잡기). 큰 dt는 잘게 나눠 안정하게.
@@ -117,6 +157,17 @@ export class DollSprite {
     return this.leanPos;
   }
 
+  /** 뛰기(Hop)의 높이 (0 = 바닥, 1 = 가장 높이 뛸 때). */
+  get hop(): number {
+    return this.hopPos;
+  }
+
+  /** 뛰기(Hop) 때 그릴 자세: 바닥에서는 그대로, 뛰어오르는 동안 쭈그러짐을 풀어 공중에서 눌린 채로 있지 않게. */
+  get hopPose(): number {
+    const x = this.x;
+    return x < 0 ? x * Math.max(0, 1 - this.hopPos / 0.3) : x;
+  }
+
   /** 기울기가 아직 움직이는 중인가 (멈춰 있지 않으면 계속 그려야 한다). */
   get leaning(): boolean {
     return Math.abs(this.leanVel) > 1e-2 || Math.abs(this.leanTarget - this.leanPos) > 1e-3;
@@ -128,7 +179,7 @@ export class DollSprite {
   }
 
   get still(): boolean {
-    return this.spring.still && this.pulse.resting && !this.leaning;
+    return this.spring.still && this.pulse.resting && !this.leaning && this.hopPos === 0;
   }
 
   /**

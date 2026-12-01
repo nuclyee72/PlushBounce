@@ -140,6 +140,8 @@ pub enum Action {
     Squash,
     /// 바닥은 그대로 두고 위쪽이 좌우로 번갈아 기울어짐 (사다리꼴).
     Sway,
+    /// 소리마다 웅크렸다가 뛰어오름 (포물선, 착지하며 다시 웅크림).
+    Hop,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -164,12 +166,20 @@ pub struct MotionCfg {
     /// Sway: 꼭대기가 옆으로 밀리는 정도 (인형 너비 대비).
     #[serde(rename = "swayAmount", default = "default_sway_amount")]
     pub sway_amount: f32,
+    /// Hop: 가장 높이 뛸 때의 높이 (인형 높이 대비).
+    #[serde(rename = "hopAmount", default = "default_hop_amount")]
+    pub hop_amount: f32,
 }
 
 pub const DEFAULT_SWAY_AMOUNT: f32 = 0.25;
+pub const DEFAULT_HOP_AMOUNT: f32 = 0.3;
 
 fn default_sway_amount() -> f32 {
     DEFAULT_SWAY_AMOUNT
+}
+
+fn default_hop_amount() -> f32 {
+    DEFAULT_HOP_AMOUNT
 }
 
 pub const DEFAULT_IDLE_AMOUNT: f32 = 0.22;
@@ -336,6 +346,7 @@ impl Config {
                 idle_speed: 1.0,
                 action: Action::Squash,
                 sway_amount: DEFAULT_SWAY_AMOUNT,
+                hop_amount: DEFAULT_HOP_AMOUNT,
             },
             lines: vec![Line {
                 id: FIRST_LINE.into(),
@@ -391,6 +402,7 @@ impl Config {
         fix(&mut self.motion.idle_amount, 0.0, 0.6, DEFAULT_IDLE_AMOUNT);
         fix(&mut self.motion.idle_speed, 0.25, 4.0, 1.0);
         fix(&mut self.motion.sway_amount, 0.0, 0.6, DEFAULT_SWAY_AMOUNT);
+        fix(&mut self.motion.hop_amount, 0.0, 0.8, DEFAULT_HOP_AMOUNT);
         fix(&mut self.display.hover_fade_max, 0.0, 1.0, DEFAULT_HOVER_FADE_MAX);
 
         // 소스: 예전 형식(앱 하나)은 앱 목록으로 옮기고, 이름이 겹치거나 비면 정리한다.
@@ -539,21 +551,26 @@ mod tests {
     #[test]
     fn actions_default_to_squash_and_round_trip() {
         let mut c = Config::default_with(0.95);
-        c.dolls = (0..2).map(doll).collect();
+        c.dolls = (0..3).map(doll).collect();
         c.dolls[1].action = Some(Action::Sway);
+        c.dolls[2].action = Some(Action::Hop);
         c.motion.sway_amount = 9.0;
+        c.motion.hop_amount = -1.0;
         c.normalize();
         assert_eq!(c.motion.sway_amount, 0.6);
+        assert_eq!(c.motion.hop_amount, 0.0);
         let text = serde_json::to_string(&c).unwrap();
-        assert!(text.contains("\"action\":\"sway\"") && text.contains("\"swayAmount\""));
+        assert!(text.contains("\"action\":\"sway\"") && text.contains("\"swayAmount\"") && text.contains("\"action\":\"hop\"") && text.contains("\"hopAmount\""));
         assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), c);
         // 동작이 없던 예전 파일: 기본 동작은 Squash, 인형은 기본값을 따른다.
         let mut v = serde_json::to_value(&c).unwrap();
         v["motion"].as_object_mut().unwrap().remove("action");
         v["motion"].as_object_mut().unwrap().remove("swayAmount");
+        v["motion"].as_object_mut().unwrap().remove("hopAmount");
         v["dolls"][1].as_object_mut().unwrap().remove("action");
         let old: Config = serde_json::from_value(v).unwrap();
         assert_eq!((old.motion.action, old.motion.sway_amount, old.dolls[1].action), (Action::Squash, DEFAULT_SWAY_AMOUNT, None));
+        assert_eq!(old.motion.hop_amount, DEFAULT_HOP_AMOUNT);
     }
 
     #[test]

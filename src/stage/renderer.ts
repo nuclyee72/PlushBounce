@@ -502,9 +502,15 @@ export class StageRenderer {
       const py = p.y * this.h;
       ctx.globalAlpha = s.alpha;
       // 동작: 인형마다 고를 수 있고, 고르지 않았으면 전체 기본값.
-      if ((d.action ?? cfg.motion.action ?? "squash") === "sway") {
+      const action = d.action ?? cfg.motion.action ?? "squash";
+      if (action === "sway") {
         // 쉴 때의 숨쉬기는 좌우로 천천히 흔들리는 것으로.
         s.drawSway(ctx, px, py, p.scale * this.h, d.aspect, d.flip, s.lean + breath, cfg.motion.swayAmount ?? 0.25);
+      } else if (action === "hop") {
+        // 뛰어오른 만큼 위로 (화면 위로는 나가지 않게). 웅크림·늘어남은 Squash 깊이를 쓴다.
+        const h = p.scale * this.h;
+        const lift = Math.min(s.hop * (cfg.motion.hopAmount ?? 0.3) * h, Math.max(0, py - h));
+        s.draw(ctx, px, py - lift, h, d.aspect, d.flip, s.hopPose + breath, cfg.motion.amount);
       } else {
         s.draw(ctx, px, py, p.scale * this.h, d.aspect, d.flip, s.x + breath, cfg.motion.amount);
       }

@@ -37,10 +37,13 @@ export const DOLL_EXTENSIONS = [
   "png", "webp", "gif", "jpg", "jpeg", "jfif", "jpe", "bmp", "dib", "tif", "tiff", "ico", "tga", "qoi", "dds", "pbm", "pgm", "ppm", "pnm",
 ];
 
-/** 인형의 동작: squash = 위아래로 눌렸다 펴짐, sway = 바닥은 그대로 두고 위쪽이 좌우로 기울어짐(사다리꼴). */
-export type Action = "squash" | "sway";
-export const ACTIONS: Action[] = ["squash", "sway"];
-export const ACTION_LABELS: Record<Action, string> = { squash: "Squash", sway: "Sway" };
+/**
+ * 인형의 동작: squash = 위아래로 눌렸다 펴짐, sway = 바닥은 그대로 두고 위쪽이 좌우로 기울어짐(사다리꼴),
+ * hop = 웅크렸다가 뛰어오름.
+ */
+export type Action = "squash" | "sway" | "hop";
+export const ACTIONS: Action[] = ["squash", "sway", "hop"];
+export const ACTION_LABELS: Record<Action, string> = { squash: "Squash", sway: "Sway", hop: "Hop" };
 
 export type Pt = { x: number; y: number };
 
@@ -125,6 +128,8 @@ export type Config = {
     action?: Action;
     /** Sway: 꼭대기가 옆으로 밀리는 정도 (인형 너비 대비). */
     swayAmount?: number;
+    /** Hop: 가장 높이 뛸 때의 높이 (인형 높이 대비). */
+    hopAmount?: number;
     /** 자동 움직임(소리가 없을 때 숨쉬기)의 크기. 0이면 끈다. */
     idleAmount: number;
     /** 자동 움직임의 빠르기 배율 (1 = 기본). */

@@ -270,11 +270,14 @@
         {/each}
       </div>
     </div>
-    <label class="field" class:unused={!usesAction("squash")}
+    <label class="field" class:unused={!usesAction("squash") && !usesAction("hop")}
       >Squash depth<Slider lo="Light" hi="Deep" min={0} max={0.4} step={0.005} value={cfg.motion.amount} oninput={(v) => motion((c) => (c.motion.amount = v))} /></label
     >
     <label class="field" class:unused={!usesAction("sway")}
       >Sway width<Slider lo="Slight" hi="Wide" min={0} max={0.6} step={0.01} value={cfg.motion.swayAmount ?? 0.25} oninput={(v) => motion((c) => (c.motion.swayAmount = v))} /></label
+    >
+    <label class="field" class:unused={!usesAction("hop")}
+      >Hop height<Slider lo="Low" hi="High" min={0} max={0.8} step={0.01} value={cfg.motion.hopAmount ?? 0.3} oninput={(v) => motion((c) => (c.motion.hopAmount = v))} /></label
     >
     <!-- 자동 움직임: 소리가 없을 때 저절로 숨쉬듯 움직인다. 0이면 끈다. 바꾸는 동안 미리보기에 바로 보여 준다. -->
     <label class="field">Idle motion<Slider lo="Off" hi="Big" min={0} max={0.6} step={0.01} value={cfg.motion.idleAmount ?? 0.22} oninput={(v) => idle((c) => (c.motion.idleAmount = v))} /></label>

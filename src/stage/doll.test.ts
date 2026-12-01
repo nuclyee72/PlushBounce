@@ -73,3 +73,62 @@ describe("Sway action", () => {
     expect(s.still).toBe(true);
   });
 });
+
+describe("Hop action", () => {
+  /** 박마다 소리를 주며 돌리고, 프레임마다 (박 안의 시각, 높이)를 모은다. */
+  function heights(s: DollSprite, beats: number, period = PERIOD): { t: number; h: number }[] {
+    const out: { t: number; h: number }[] = [];
+    const per = Math.round(period / DT);
+    for (let b = 0; b < beats; b++) {
+      for (let i = 0; i < per; i++) {
+        if (i === 0) s.bounce(1, period, (b * per + i) * DT * 1000);
+        s.step(DT);
+        out.push({ t: i * DT, h: s.hop });
+      }
+    }
+    return out;
+  }
+
+  it("stays on the ground at rest", () => {
+    const s = new DollSprite();
+    for (let i = 0; i < 60; i++) s.step(DT);
+    expect(s.hop).toBe(0);
+  });
+
+  it("jumps right after every beat and is back on the ground for the next one", () => {
+    const s = new DollSprite();
+    const per = Math.round(PERIOD / DT);
+    const hs = heights(s, 8).slice(2 * per);
+    for (let b = 0; b < 6; b++) {
+      const beat = hs.slice(b * per, (b + 1) * per);
+      // 박 사이 어딘가에서 높이 뛴다.
+      expect(Math.max(...beat.map((x) => x.h))).toBeGreaterThan(0.6);
+      // 박 순간에는 웅크린 데서 막 뛰어오르는 참이고, 다음 박 전(다시 웅크리는 동안)에는 바닥에 있다.
+      for (const x of beat) {
+        if (x.t === 0) expect(x.h).toBeLessThan(0.2);
+        if (x.t > PERIOD - 0.12) expect(x.h).toBe(0);
+      }
+    }
+  });
+
+  it("keeps hopping when sounds come fast, and lands once they stop", () => {
+    const s = new DollSprite();
+    const gap = 0.15;
+    const per = Math.round(gap / DT);
+    let launches = 0;
+    let prev = 0;
+    for (let i = 0; i < Math.round(3 / DT); i++) {
+      if (i % per === 0) s.hit(1, i * DT * 1000);
+      s.step(DT);
+      // 처음 도약은 이전 간격을 몰라 높이 뛰므로, 0.5초 뒤부터 센다.
+      if (i * DT > 0.5 && prev === 0 && s.hop > 0) launches++;
+      prev = s.hop;
+    }
+    // 착지했다가 다시 뛴다 (공중에 떠 있는 채로 지내지 않는다).
+    expect(launches).toBeGreaterThanOrEqual(Math.round(2.5 / gap) - 2);
+    s.spring.hush();
+    for (let i = 0; i < Math.round(2 / DT); i++) s.step(DT);
+    expect(s.hop).toBe(0);
+    expect(s.still).toBe(true);
+  });
+});
