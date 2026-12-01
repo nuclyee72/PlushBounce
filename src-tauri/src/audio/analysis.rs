@@ -36,8 +36,18 @@ const AUTO_GATE_MAX_DB: f32 = -24.0;
 const AUTO_GATE_IGNORE_DB: f32 = -95.0;
 /// 스펙트럼 정규화 기준의 하한 (아주 작은 잡음을 크게 키우지 않도록).
 const LEVEL_FLOOR: f32 = 1e-3;
-/// log 압축 세기: ln(1 + LOG_GAIN · mag / level)
+/// log 압축 세기: ln(1 + LOG_GAIN · mag / 그 bin의 최근 최대)
 const LOG_GAIN: f32 = 30.0;
+/// Adaptive whitening (Stowell & Plumbley 2007): bin마다 최근 최대값으로 나눠서, 전체로는 작은 대역(고음)의
+/// 변화도 그 대역 안에서 뚜렷하면 크게 보이게 한다. bin 최대값이 잊히는 시간(초).
+const WHITEN_RELAX_S: f32 = 5.0;
+/// bin 최대값의 하한 (전체 최대 대비). 거의 소리가 없는 bin의 잡음을 키우지 않도록, 전체 최대보다 20dB 넘게
+/// 작은 bin은 최대 20dB까지만 키운다 (더 낮추면 처음 소리가 나는 bin의 작은 번짐까지 새 소리로 보인다).
+const WHITEN_FLOOR: f32 = 0.1;
+/// SuperFlux (Böck & Widmer 2013): 앞 프레임을 주파수 방향으로 이웃 1칸까지 최대 필터한 값과 비교해서,
+/// 비브라토로 음이 옆 bin으로 옮겨 가는 것을 새 소리로 보지 않는다. 이보다 낮은 주파수에는 쓰지 않는다
+/// (저음은 bin 하나가 반음보다 훨씬 넓어 비브라토가 bin을 넘지 않고, 킥·베이스가 서로 번져 보일 뿐이다).
+const MAX_FILTER_MIN_HZ: f32 = 300.0;
 /// 온셋 임계의 고정 항 δ.
 const ONSET_DELTA: f32 = 0.12;
 /// 이웃 bin 최대값의 이 비율까지는 번진 것으로 본다.
@@ -263,6 +273,12 @@ pub struct Analyzer {
     mag: Vec<f32>,
     logmag: Vec<f32>,
     prev_log: Vec<f32>,
+    /// 앞 프레임 log 스펙트럼의 주파수 방향 최대 필터 (SuperFlux).
+    prev_max: Vec<f32>,
+    /// bin마다의 최근 최대값 (adaptive whitening).
+    bin_peak: Vec<f32>,
+    /// 이 bin부터 최대 필터를 쓴다.
+    max_filter_from: usize,
     level: f32,
     bands: [BandState; N_BANDS],
     params: Params,
@@ -301,6 +317,9 @@ impl Analyzer {
             mag: vec![0.0; nbins],
             logmag: vec![0.0; nbins],
             prev_log: vec![0.0; nbins],
+            prev_max: vec![0.0; nbins],
+            bin_peak: vec![0.0; nbins],
+            max_filter_from: ((MAX_FILTER_MIN_HZ / (rate / WINDOW as f32)).ceil() as usize).clamp(1, nbins),
             level: LEVEL_FLOOR,
             bands: std::array::from_fn(|_| BandState::new()),
             params: params.clone(),
@@ -387,7 +406,8 @@ impl Analyzer {
             let decay = (-1.0 / (3.0 * self.fps)).exp();
             self.level = peak.max(self.level * decay).max(LEVEL_FLOOR);
         }
-        let gain = LOG_GAIN / self.level;
+        let bin_floor = self.level * WHITEN_FLOOR;
+        let bin_decay = (-1.0 / (WHITEN_RELAX_S * self.fps)).exp();
         std::mem::swap(&mut self.logmag, &mut self.prev_log);
         for (m, c) in self.mag.iter_mut().zip(self.spectrum.iter()) {
             *m = c.norm() * self.win_norm;
@@ -405,7 +425,20 @@ impl Analyzer {
                 }
             }
             let own = (self.mag[k] - LEAK * around).max(0.0);
-            self.logmag[k] = (1.0 + gain * own).ln();
+            // bin마다 최근 최대값으로 나눈다 (adaptive whitening). 무음에서는 최대값을 그대로 둔다.
+            if !silent {
+                self.bin_peak[k] = own.max(self.bin_peak[k] * bin_decay);
+            }
+            self.logmag[k] = (1.0 + LOG_GAIN * own / self.bin_peak[k].max(bin_floor)).ln();
+        }
+        // 비교 대상(앞 프레임): 위쪽 bin은 이웃 1칸까지의 최대값 (SuperFlux).
+        for k in 0..nb {
+            self.prev_max[k] = if k >= self.max_filter_from {
+                let hi = (k + 2).min(nb);
+                self.prev_log[k - 1..hi].iter().fold(0.0f32, |a, &b| a.max(b))
+            } else {
+                self.prev_log[k]
+            };
         }
 
         let n = self.frame;
@@ -442,7 +475,7 @@ impl Analyzer {
             for k in b.lo_bin..b.hi_bin {
                 let m = self.mag[k];
                 energy += m * m;
-                let d = self.logmag[k] - self.prev_log[k];
+                let d = self.logmag[k] - self.prev_max[k];
                 if d > 0.0 {
                     flux += d;
                 }
@@ -1158,10 +1191,77 @@ mod tests {
 
     #[test]
     fn noise_has_no_tempo() {
-        let mut rng = Rng(3);
-        let sig: Vec<f32> = (0..SR as usize * 8).map(|_| rng.next() * 0.2).collect();
-        let (frames, _) = run(&sig);
-        assert!(frames.last().unwrap().bpm.is_none());
+        // 잡음은 우연히 템포가 잡힐 수는 있어도 오래 잡혀 있으면 안 된다.
+        // (whitening·최대 필터 전에는 30초 중 23~52% 동안 템포가 잡혀 있었다.)
+        for seed in [3u32, 4, 9, 21] {
+            let mut rng = Rng(seed);
+            let sig: Vec<f32> = (0..SR as usize * 30).map(|_| rng.next() * 0.2).collect();
+            let (frames, _) = run(&sig);
+            let frac = frames.iter().filter(|f| f.bpm.is_some()).count() as f32 / frames.len() as f32;
+            assert!(frac < 0.2, "seed {seed}: tempo held {frac:.2} of the time");
+        }
+    }
+
+    /// 비브라토가 있는 노래 흉내: 기음 `f0`과 배음 8개, 음높이가 `depth`(비율)만큼 `rate`Hz로 흔들린다.
+    /// `start`초에 부드럽게 켜지고 끝까지 이어진다.
+    fn vibrato_voice(secs: f32, start: f32, f0: f32, depth: f32, rate: f32, amp: f32) -> Vec<f32> {
+        let n = (secs * SR as f32) as usize;
+        let s0 = (start * SR as f32) as usize;
+        let mut out = vec![0.0f32; n];
+        let mut phase = 0.0f64;
+        for (i, o) in out.iter_mut().enumerate().skip(s0) {
+            let t = (i - s0) as f64 / SR as f64;
+            let f = f0 as f64 * (1.0 + depth as f64 * (2.0 * std::f64::consts::PI * rate as f64 * t).sin());
+            phase += 2.0 * std::f64::consts::PI * f / SR as f64;
+            let env = (t / 0.05).min(1.0) as f32;
+            let mut v = 0.0f32;
+            for h in 1..=8 {
+                v += (phase * h as f64).sin() as f32 / h as f32;
+            }
+            *o = amp * env * v;
+        }
+        out
+    }
+
+    #[test]
+    fn vibrato_is_not_a_stream_of_onsets() {
+        // 계속 이어지는 한 음: 시작 말고는 중음·고음에서 감지가 나오면 안 된다.
+        // (예전에는 330Hz ±4% 7Hz에서 중음 17번, 660Hz ±2% 6.5Hz에서 15번 나왔다.)
+        let secs = 8.0;
+        for (f0, depth, rate) in [(330.0, 0.04, 7.0), (660.0, 0.02, 6.5), (440.0, 0.05, 6.0)] {
+            let sig = vibrato_voice(secs, 0.5, f0, depth, rate, 0.3);
+            let (frames, fps) = run(&sig);
+            for band in [2, 3] {
+                let late: Vec<f32> = onset_times(&frames, band, fps).into_iter().filter(|&t| t > 1.0).collect();
+                assert!(late.len() <= 1, "{f0}Hz band {band}: onsets during the held note {late:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn quiet_hats_under_a_loud_bass_are_found() {
+        // 큰 저음과 화음이 이어지는 위에 작은 하이햇: 전체 크기가 아니라 그 대역 안에서 뚜렷하면 잡아야 한다.
+        let secs = 10.0;
+        let hats = every(0.5, 0.25, secs);
+        let mut sig = vec![0.0f32; (secs * SR as f32) as usize];
+        add_bursts(&mut sig, 80.0, &[0.0], secs, 0.8);
+        add_bursts(&mut sig, 330.0, &[0.0], secs, 0.3);
+        let mut rng = Rng(5);
+        for &t in &hats {
+            let s = (t * SR as f32) as usize;
+            for i in 0..(0.03 * SR as f32) as usize {
+                // 위쪽만 남긴 잡음 (차분으로 저음을 거의 없앤 클릭).
+                let a = rng.next();
+                let b = rng.next();
+                if s + i < sig.len() {
+                    sig[s + i] += 0.004 * (a - b) * (-(i as f32) / (0.01 * SR as f32)).exp();
+                }
+            }
+        }
+        let (frames, fps) = run(&sig);
+        let hi: Vec<f32> = onset_times(&frames, 3, fps).into_iter().filter(|&t| t > 1.0).collect();
+        let want = hats.iter().filter(|&&t| t > 1.0).count();
+        assert!(hi.len() + 1 >= want, "found {} of {want} quiet hats: {hi:?}", hi.len());
     }
 
     #[test]
@@ -1169,4 +1269,5 @@ mod tests {
         let a = Analyzer::new(96000, Params::default());
         assert!((a.fps() - 93.75).abs() < 0.01);
     }
+
 }
