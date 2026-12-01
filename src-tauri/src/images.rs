@@ -9,6 +9,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_HEIGHT: u32 = 1024;
 const ALPHA_MIN: u8 = 8;
 
+/// 이미지 폴더의 파일 하나를 지운다. 샘플과 경로가 섞인 이름은 지우지 않는다.
+pub fn remove_file(dir: &Path, file: &str) {
+    if !file.is_empty() && !file.contains(['/', '\\']) && !file.starts_with("sample-") {
+        let _ = std::fs::remove_file(dir.join(file));
+    }
+}
+
 pub fn new_id() -> String {
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);

@@ -16,6 +16,8 @@ import type {
 export const api = {
   getConfig: () => invoke<Config>("get_config"),
   setConfig: (config: Config) => invoke<Config>("set_config", { config }),
+  undo: () => invoke<Config>("undo"),
+  redo: () => invoke<Config>("redo"),
   getRuntime: () => invoke<Runtime>("get_runtime"),
   imagesDir: () => invoke<string>("images_dir"),
   monitors: () => invoke<MonitorInfo[]>("list_monitors"),

@@ -154,6 +154,9 @@ export type Runtime = {
   editMode: boolean;
   audioError: string | null;
   displayError: string | null;
+  /** 되돌리기/다시 하기 기록이 있는가. */
+  canUndo: boolean;
+  canRedo: boolean;
 };
 
 export const LATENCY_MIN_MS = -200;

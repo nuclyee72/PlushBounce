@@ -6,7 +6,7 @@
   import type { Action, Doll, Group, Line } from "../shared/types";
   import Icon from "./Icon.svelte";
   import Slider from "./Slider.svelte";
-  import { addDolls, app, commit, fail, getRenderer, live } from "./store.svelte";
+  import { addDolls, app, commit, fail, getRenderer, live, showNotice } from "./store.svelte";
 
   const cfg = $derived(app.cfg!);
   const dolls = $derived([...cfg.dolls].sort((a, b) => a.order - b.order));
@@ -64,6 +64,7 @@
   }
   /** 그룹을 지운다. 그 안의 인형은 지우지 않고 그룹 없음으로 옮긴다. */
   function removeGroup(id: string) {
+    showNotice(`Deleted ${groups.find((g) => g.id === id)?.name ?? "group"} (dolls kept)`);
     commit((c) => {
       c.groups = (c.groups ?? []).filter((g) => g.id !== id);
       for (const d of c.dolls) if (d.group === id) d.group = null;
@@ -81,7 +82,10 @@
 
   function remove(id: string) {
     if (app.selected === id) app.selected = null;
-    api.removeDoll(id).then((c) => (app.cfg = c), fail);
+    api.removeDoll(id).then((c) => {
+      app.cfg = c;
+      showNotice("Deleted a doll");
+    }, fail);
   }
 
   const edit = (id: string, f: (d: Doll) => void) =>
@@ -96,11 +100,33 @@
     getRenderer()?.demo();
   }
 
-  // ── 동작 (Squash / Sway) ──
+  // ── 동작 (Squash / Sway / Hop) ──
   const defaultAction = $derived<Action>(cfg.motion.action ?? "squash");
   const actionOf = (d: Doll): Action => d.action ?? defaultAction;
-  /** 보이는 인형 중 이 동작을 쓰는 인형이 있는가 (없으면 그 슬라이더를 흐리게). */
-  const usesAction = (a: Action) => cfg.dolls.some((d) => d.visible && actionOf(d) === a);
+  /** 보이는 인형이 쓰는 동작들 (보이는 인형이 없으면 기본 동작). 쓰는 동작의 슬라이더만 보여 준다. */
+  const inUse = $derived.by(() => {
+    const set = new Set(cfg.dolls.filter((d) => d.visible).map(actionOf));
+    return set.size ? set : new Set([defaultAction]);
+  });
+
+  /** 움직임 묶음 접기 (이 PC에 기억한다). */
+  const FOLD_KEY = "plushbounce.motionFolded";
+  let motionFolded = $state(readFold());
+  function readFold(): boolean {
+    try {
+      return localStorage.getItem(FOLD_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function toggleMotion() {
+    motionFolded = !motionFolded;
+    try {
+      localStorage.setItem(FOLD_KEY, motionFolded ? "1" : "0");
+    } catch {
+      // 저장하지 못해도 이번에는 접힌다.
+    }
+  }
 
   /** 자동 움직임 설정을 바꾸면서 미리보기에서 숨쉬기를 바로 보여 준다. */
   function idle(mutate: Parameters<typeof commit>[0]) {
@@ -165,6 +191,7 @@
   /** 선을 지운다. 그 선에 있던 인형은 남은 첫 선으로 옮겨 간다(선 위 자리는 그대로). 마지막 선은 지울 수 없다. */
   function removeLine(id: string) {
     if (cfg.lines.length <= 1) return;
+    showNotice(`Deleted line ${cfg.lines.findIndex((l) => l.id === id) + 1}`);
     commit((c) => {
       c.lines = c.lines.filter((l) => l.id !== id);
       for (const d of c.dolls) if (d.line === id) d.line = c.lines[0].id;
@@ -259,8 +286,15 @@
 
   <!-- 탭 전체가 한 덩어리로 스크롤된다 (인형 목록은 따로 스크롤하지 않고 줄을 바꿔 늘어선다). -->
   <div class="scroll">
+  <!-- 움직임: 접을 수 있다. 끄는 동안 미리보기 인형이 계속 꿍실거려서 결과가 바로 보인다. -->
+  <fieldset class="box motion" class:folded={motionFolded}>
+    <legend>
+      <button class="fold" aria-expanded={!motionFolded} onclick={toggleMotion}
+        ><Icon name="chevron" />Motion{#if motionFolded}<small>{ACTION_LABELS[defaultAction]}</small>{/if}</button
+      >
+    </legend>
+  {#if !motionFolded}
   <div class="sliders">
-    <!-- 끄는 동안 미리보기 인형이 계속 꿍실거려서 결과가 바로 보인다. -->
     <!-- 동작: 기본값을 여기서 고르고, 인형을 골라 그 인형만 다르게 할 수 있다. -->
     <div class="field-col">
       Action
@@ -270,22 +304,31 @@
         {/each}
       </div>
     </div>
-    <label class="field" class:unused={!usesAction("squash") && !usesAction("hop")}
-      >Squash depth<Slider lo="Light" hi="Deep" min={0} max={0.4} step={0.005} value={cfg.motion.amount} oninput={(v) => motion((c) => (c.motion.amount = v))} /></label
-    >
-    <label class="field" class:unused={!usesAction("sway")}
-      >Sway width<Slider lo="Slight" hi="Wide" min={0} max={0.6} step={0.01} value={cfg.motion.swayAmount ?? 0.25} oninput={(v) => motion((c) => (c.motion.swayAmount = v))} /></label
-    >
-    <label class="field" class:unused={!usesAction("hop")}
-      >Hop height<Slider lo="Low" hi="High" min={0} max={0.8} step={0.01} value={cfg.motion.hopAmount ?? 0.3} oninput={(v) => motion((c) => (c.motion.hopAmount = v))} /></label
-    >
+    <!-- 쓰는 동작의 슬라이더만 (Hop도 웅크림에 Squash 깊이를 쓴다). -->
+    {#if inUse.has("squash") || inUse.has("hop")}
+      <label class="field"
+        >Squash depth<Slider lo="Light" hi="Deep" min={0} max={0.4} step={0.005} value={cfg.motion.amount} oninput={(v) => motion((c) => (c.motion.amount = v))} /></label
+      >
+    {/if}
+    {#if inUse.has("sway")}
+      <label class="field"
+        >Sway width<Slider lo="Slight" hi="Wide" min={0} max={0.6} step={0.01} value={cfg.motion.swayAmount ?? 0.25} oninput={(v) => motion((c) => (c.motion.swayAmount = v))} /></label
+      >
+    {/if}
+    {#if inUse.has("hop")}
+      <label class="field"
+        >Hop height<Slider lo="Low" hi="High" min={0} max={0.8} step={0.01} value={cfg.motion.hopAmount ?? 0.3} oninput={(v) => motion((c) => (c.motion.hopAmount = v))} /></label
+      >
+    {/if}
     <!-- 자동 움직임: 소리가 없을 때 저절로 숨쉬듯 움직인다. 0이면 끈다. 바꾸는 동안 미리보기에 바로 보여 준다. -->
     <label class="field">Idle motion<Slider lo="Off" hi="Big" min={0} max={0.6} step={0.01} value={cfg.motion.idleAmount ?? 0.22} oninput={(v) => idle((c) => (c.motion.idleAmount = v))} /></label>
     <label class="field">Idle speed<Slider lo="Slow" hi="Fast" min={0.25} max={3} step={0.05} value={cfg.motion.idleSpeed ?? 1} oninput={(v) => idle((c) => (c.motion.idleSpeed = v))} /></label>
   </div>
+  {/if}
+  </fieldset>
 
   <!-- 선: 고르기·추가·삭제. 아래 속성은 고른 선의 것이다(선마다 따로 저장된다). -->
-  <fieldset class="line">
+  <fieldset class="box line">
     <legend>Line</legend>
     <div class="lines" role="group" aria-label="Choose line">
       {#each cfg.lines as l, i (l.id)}
@@ -397,31 +440,11 @@
 
   {#if selected}
     {@const s = selected}
+    <!-- 고른 인형의 설정: 목록이 길어도 늘 보이도록 탭 아래쪽에 붙어 있다. -->
     <section class="adv-box" aria-label="This doll's settings">
-      <div class="adv">
-        <!-- 이 인형의 두 가지 설정: 어떤 소리(대역)에 / 어떻게(박자·모든 소리) 반응하는가 -->
-        <div class="row">
-          {#each DOLL_BANDS as b}
-            <button
-              class="chip"
-              class:beat={b === "beat"}
-              class:on={s.band === b}
-              style="--band:{DOLL_BAND_COLORS[b]}"
-              title={bandTitle(b)}
-              onclick={() => edit(s.id, (d) => ((d.band = b), (d.manual.band = true), b === "beat" && (d.react = "beat")))}>
-              {#if b === "beat"}<Icon name="tempo" />{:else}<i></i>{/if}{DOLL_BAND_LABELS[b]}
-            </button>
-          {/each}
-          <!-- 박 인형은 늘 박자로 움직인다 (모든 소리를 고를 수 없다). -->
-          <div class="seg react" role="group" aria-label="Response">
-            <button class:on={s.react !== "every" || s.band === "beat"} onclick={() => edit(s.id, (d) => (d.react = "beat"))}><Icon name="tempo" />Beat</button>
-            <button
-              class="every"
-              class:on={s.react === "every" && s.band !== "beat"}
-              disabled={s.band === "beat"}
-              onclick={() => edit(s.id, (d) => (d.react = "every"))}><Icon name="onset" />Every sound</button
-            >
-          </div>
+      <div class="adv-head">
+        <img src={imageUrl(app.imagesDir, s.image)} alt="" draggable="false" style={s.flip ? "transform:scaleX(-1)" : ""} />
+        <span>This doll</span>
           <span class="tools">
           <select
             class="asel"
@@ -454,6 +477,32 @@
             <Icon name="auto" />
           </button>
           </span>
+        <button class="x" aria-label="Deselect" title="Deselect" onclick={() => (app.selected = null)}><Icon name="x" /></button>
+      </div>
+      <div class="adv">
+        <!-- 이 인형의 두 가지 설정: 어떤 소리(대역)에 / 어떻게(박자·모든 소리) 반응하는가 -->
+        <div class="row">
+          {#each DOLL_BANDS as b}
+            <button
+              class="chip"
+              class:beat={b === "beat"}
+              class:on={s.band === b}
+              style="--band:{DOLL_BAND_COLORS[b]}"
+              title={bandTitle(b)}
+              onclick={() => edit(s.id, (d) => ((d.band = b), (d.manual.band = true), b === "beat" && (d.react = "beat")))}>
+              {#if b === "beat"}<Icon name="tempo" />{:else}<i></i>{/if}{DOLL_BAND_LABELS[b]}
+            </button>
+          {/each}
+          <!-- 박 인형은 늘 박자로 움직인다 (모든 소리를 고를 수 없다). -->
+          <div class="seg react" role="group" aria-label="Response">
+            <button class:on={s.react !== "every" || s.band === "beat"} onclick={() => edit(s.id, (d) => (d.react = "beat"))}><Icon name="tempo" />Beat</button>
+            <button
+              class="every"
+              class:on={s.react === "every" && s.band !== "beat"}
+              disabled={s.band === "beat"}
+              onclick={() => edit(s.id, (d) => (d.react = "every"))}><Icon name="onset" />Every sound</button
+            >
+          </div>
         </div>
       </div>
     </section>
@@ -498,15 +547,47 @@
     gap: 10px 18px;
     align-items: start;
   }
+  .box {
+    margin: 0;
+    padding: 8px 12px 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    min-width: 0;
+  }
   .line {
     display: grid;
     grid-template-columns: auto 1fr 1fr;
     gap: 8px 18px;
     align-items: start;
-    margin: 0;
-    padding: 8px 12px 10px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
+  }
+  /* 접힌 움직임 묶음은 제목 한 줄만 남긴다. */
+  .motion.folded {
+    padding-bottom: 0;
+    border-color: transparent;
+    border-top-color: var(--line);
+    border-radius: 0;
+  }
+  .motion legend {
+    padding: 0 2px;
+  }
+  .fold {
+    background: none;
+    border: 0;
+    padding: 0 4px;
+    gap: 4px;
+    color: var(--dim);
+  }
+  .fold small {
+    margin-left: 4px;
+    opacity: 0.8;
+  }
+  .fold :global(svg.icon) {
+    width: 14px;
+    height: 14px;
+    transition: transform 0.15s;
+  }
+  .motion.folded .fold :global(svg.icon) {
+    transform: rotate(-90deg);
   }
   .lines {
     grid-column: 1 / -1;
@@ -711,9 +792,6 @@
     max-width: 150px;
     padding: 4px 6px;
   }
-  .field.unused {
-    opacity: 0.45;
-  }
   .field-col > .seg {
     align-self: flex-start;
   }
@@ -795,8 +873,37 @@
     color: var(--danger);
   }
   .adv-box {
+    position: sticky;
+    bottom: -4px;
+    z-index: 2;
+    margin-top: auto;
     border-top: 1px solid var(--line);
-    padding-top: 10px;
+    padding: 8px 0 6px;
+    background: var(--bg);
+    box-shadow: 0 -10px 14px -8px rgba(0, 0, 0, 0.45);
+  }
+  .adv-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: var(--dim);
+  }
+  .adv-head img {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
+  }
+  .adv-head > span:not(.tools) {
+    flex: 1;
+  }
+  .adv-head .tools {
+    color: var(--text);
+  }
+  .adv-head .x {
+    padding: 2px;
+    background: none;
+    border: 0;
   }
   .adv {
     display: grid;

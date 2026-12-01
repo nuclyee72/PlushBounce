@@ -17,6 +17,18 @@ pub fn get_config(state: S) -> Config {
     state.config()
 }
 
+/// 설정을 한 단계 되돌린다. 되돌릴 것이 없으면 지금 설정을 그대로 돌려준다.
+#[tauri::command]
+pub async fn undo(app: AppHandle, state: S<'_>) -> Result<Config, String> {
+    Ok(actions::step_history(&app, &state, false))
+}
+
+/// 되돌린 것을 다시 한다.
+#[tauri::command]
+pub async fn redo(app: AppHandle, state: S<'_>) -> Result<Config, String> {
+    Ok(actions::step_history(&app, &state, true))
+}
+
 #[tauri::command]
 pub async fn set_config(app: AppHandle, window: WebviewWindow, state: S<'_>, config: Config) -> Result<Config, String> {
     Ok(actions::apply_config(&app, &state, config, window.label()))
@@ -52,20 +64,14 @@ pub async fn add_dolls(app: AppHandle, state: S<'_>, paths: Vec<String>) -> Resu
     Ok(cfg)
 }
 
-fn remove_image(dir: &Path, file: &str) {
-    // 샘플과 경로가 섞인 이름은 지우지 않는다.
-    if !file.is_empty() && !file.contains(['/', '\\']) && !file.starts_with("sample-") {
-        let _ = std::fs::remove_file(dir.join(file));
-    }
-}
-
 #[tauri::command]
 pub async fn remove_doll(app: AppHandle, state: S<'_>, id: String) -> Result<Config, String> {
     let mut cfg = state.config();
     if let Some(i) = cfg.dolls.iter().position(|d| d.id == id) {
         let doll = cfg.dolls.remove(i);
+        // 파일은 되돌리기로 다시 쓰일 수 있어서 바로 지우지 않고, 앱을 끌 때 지운다.
         if !cfg.dolls.iter().any(|d| d.image == doll.image) {
-            remove_image(&state.images_dir, &doll.image);
+            state.discard_image(&doll.image);
         }
     }
     Ok(actions::apply_config(&app, &state, cfg, "rust"))
@@ -82,13 +88,13 @@ pub async fn replace_doll_image(app: AppHandle, state: S<'_>, id: String, path: 
     // 가져오는 사이 설정이 바뀌었을 수 있으므로 지금 설정에서 다시 찾는다.
     let mut cfg = state.config();
     let Some(doll) = cfg.dolls.iter_mut().find(|d| d.id == id) else {
-        remove_image(&state.images_dir, &image);
+        images::remove_file(&state.images_dir, &image);
         return Err("That doll no longer exists.".into());
     };
     let old = std::mem::replace(&mut doll.image, image);
     doll.aspect = aspect;
     if !cfg.dolls.iter().any(|d| d.image == old) {
-        remove_image(&state.images_dir, &old);
+        state.discard_image(&old);
     }
     Ok(actions::apply_config(&app, &state, cfg, "rust"))
 }
@@ -108,7 +114,7 @@ pub async fn set_background_image(app: AppHandle, state: S<'_>, path: String) ->
     let mut cfg = state.config();
     if let Background::Image { path: old } = &cfg.display.background {
         if old.starts_with("bg-") {
-            remove_image(&state.images_dir, old);
+            state.discard_image(old);
         }
     }
     cfg.display.background = Background::Image { path: file };

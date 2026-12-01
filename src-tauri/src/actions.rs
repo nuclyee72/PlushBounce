@@ -37,15 +37,24 @@ pub fn toggle_edit_mode(app: &AppHandle, state: &Shared) {
 
 /// 새 설정을 적용·저장·브로드캐스트한다. 모드나 모니터가 바뀌면 stage 창을 다시 만든다.
 /// 창을 만들 수 있으므로 메인 스레드에서 직접 부르지 않는다.
-pub fn apply_config(app: &AppHandle, state: &Shared, mut new: Config, origin: &str) -> Config {
+/// 바뀐 것은 되돌리기 기록에 남긴다.
+pub fn apply_config(app: &AppHandle, state: &Shared, new: Config, origin: &str) -> Config {
+    apply(app, state, new, origin, true)
+}
+
+fn apply(app: &AppHandle, state: &Shared, mut new: Config, origin: &str, record: bool) -> Config {
     let (rebuild, audio_changed) = {
         let mut cur = lock(&state.config);
         new.normalize();
+        if record && *cur != new {
+            lock(&state.history).record(&cur);
+        }
         let rebuild = cur.display.mode != new.display.mode || cur.display.monitor != new.display.monitor;
         let audio_changed = cur.audio != new.audio;
         *cur = new;
         (rebuild, audio_changed)
     };
+    sync_history_flags(app, state);
     if audio_changed {
         state.audio_version.fetch_add(1, Ordering::AcqRel);
     }
@@ -55,6 +64,41 @@ pub fn apply_config(app: &AppHandle, state: &Shared, mut new: Config, origin: &s
         tray::sync(app, state);
     }
     state.config()
+}
+
+/// 되돌리기(`forward` = false) / 다시 하기(true). 할 것이 없으면 지금 설정을 그대로 돌려준다.
+pub fn step_history(app: &AppHandle, state: &Shared, forward: bool) -> Config {
+    let cur = state.config();
+    let target = {
+        let mut h = lock(&state.history);
+        if forward {
+            h.redo(&cur)
+        } else {
+            h.undo(&cur)
+        }
+    };
+    match target {
+        Some(cfg) => apply(app, state, cfg, "rust", false),
+        None => cur,
+    }
+}
+
+/// 되돌리기/다시 하기 버튼을 켜고 끄도록 창들에 알린다 (바뀌었을 때만).
+fn sync_history_flags(app: &AppHandle, state: &Shared) {
+    let (u, r) = {
+        let h = lock(&state.history);
+        (h.can_undo(), h.can_redo())
+    };
+    let changed = {
+        let rt = lock(&state.runtime);
+        rt.can_undo != u || rt.can_redo != r
+    };
+    if changed {
+        state.update_runtime(app, |rt| {
+            rt.can_undo = u;
+            rt.can_redo = r;
+        });
+    }
 }
 
 /// 이미지들을 인형으로 추가한다. (새 설정, 열지 못한 파일 수)를 돌려준다.
@@ -151,6 +195,8 @@ pub fn shutdown(app: &AppHandle, state: &Shared) {
     if lock(&state.runtime).edit_mode || state.dirty.load(Ordering::Acquire) {
         state.save_now();
     }
+    // 지운 인형·배경의 이미지 중 끝까지 쓰이지 않은 것을 지운다 (되돌리기를 위해 남겨 두었던 것).
+    state.empty_trash();
 }
 
 pub fn quit(app: &AppHandle, state: &Shared) {

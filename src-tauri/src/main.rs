@@ -69,6 +69,8 @@ fn main() {
                 work_bottom: Mutex::new(work_bottom),
                 config_file,
                 images_dir,
+                history: Mutex::new(Default::default()),
+                trash: Mutex::new(Vec::new()),
             });
             app.manage(state.clone());
 
@@ -128,6 +130,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::get_config,
             commands::set_config,
+            commands::undo,
+            commands::redo,
             commands::get_runtime,
             commands::images_dir,
             commands::list_monitors,

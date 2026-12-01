@@ -24,6 +24,12 @@ async function main() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") void api.setEditMode(false);
+    // 화면 편집 중의 되돌리기 / 다시 하기 (조작 창과 같은 기록).
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) void api.undo();
+      else if ((k === "z" && e.shiftKey) || k === "y") void api.redo();
+    }
   });
   window.addEventListener("contextmenu", (e) => e.preventDefault());
 }

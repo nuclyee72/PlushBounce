@@ -6,7 +6,7 @@
   import Icon from "./Icon.svelte";
   import Preview from "./Preview.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
-  import { app, fail, init } from "./store.svelte";
+  import { app, fail, init, redo, undo } from "./store.svelte";
 
   const tabs = [
     ["dolls", "Dolls"],
@@ -19,7 +19,24 @@
   onMount(() => {
     init().catch(fail);
   });
+
+  /** Ctrl+Z 되돌리기, Ctrl+Shift+Z / Ctrl+Y 다시 하기. 글자 칸에서는 그 칸의 되돌리기를 쓴다. */
+  function onKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest("textarea, [contenteditable], input:not([type=range]):not([type=checkbox]):not([type=color])")) return;
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) {
+      e.preventDefault();
+      void undo();
+    } else if ((k === "z" && e.shiftKey) || k === "y") {
+      e.preventDefault();
+      void redo();
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if app.cfg}
   <main>
@@ -28,6 +45,9 @@
       {#each tabs as [id, label]}
         <button role="tab" aria-selected={app.tab === id} class:on={app.tab === id} onclick={() => (app.tab = id)}>{label}</button>
       {/each}
+      <span class="spacer"></span>
+      <button class="hist" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!app.runtime.canUndo} onclick={() => undo()}><Icon name="undo" /></button>
+      <button class="hist" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!app.runtime.canRedo} onclick={() => redo()}><Icon name="redo" /></button>
     </div>
     <section class="panel">
       {#if app.tab === "dolls"}
@@ -40,6 +60,13 @@
     </section>
     <div class="notices">
       <UpdateBanner />
+      {#if app.notice}
+        <div class="notice" role="status">
+          <span>{app.notice.text}</span>
+          <button onclick={() => undo()}><Icon name="undo" />Undo</button>
+          <button class="x" aria-label="Close" onclick={() => (app.notice = null)}><Icon name="x" /></button>
+        </div>
+      {/if}
       {#if problem}
         <div class="error" role="alert">
           <span>{problem}</span>
@@ -72,6 +99,30 @@
     background: none;
     color: var(--dim);
     padding: 6px 14px;
+  }
+  .tabs .spacer {
+    flex: 1;
+  }
+  .tabs button.hist {
+    padding: 6px 8px;
+  }
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 10px;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    animation: rise 0.18s ease-out;
+  }
+  .notice span {
+    flex: 1;
+  }
+  .notice .x {
+    padding: 2px;
+    background: none;
+    border: 0;
   }
   .tabs button.on {
     background: var(--raised);

@@ -8,7 +8,7 @@ const zero = (): Record<BandId, number> => ({ kick: 0, bass: 0, mid: 0, high: 0,
 
 export const app = $state({
   cfg: null as Config | null,
-  runtime: { editMode: false, audioError: null, displayError: null } as Runtime,
+  runtime: { editMode: false, audioError: null, displayError: null, canUndo: false, canRedo: false } as Runtime,
   imagesDir: "",
   monitors: [] as MonitorInfo[],
   sessions: [] as AudioSession[],
@@ -18,7 +18,36 @@ export const app = $state({
   line: null as string | null,
   tab: "dolls" as "dolls" | "audio" | "display",
   dropping: false,
+  /** 잠깐 보이는 알림 (지운 뒤 "Undo" 등). */
+  notice: null as { text: string; id: number } | null,
 });
+
+let noticeSeq = 0;
+/** 잠깐(6초) 보이는 알림. 되돌리기 버튼과 함께 나온다. */
+export function showNotice(text: string): void {
+  const id = ++noticeSeq;
+  app.notice = { text, id };
+  setTimeout(() => {
+    if (app.notice?.id === id) app.notice = null;
+  }, 6000);
+}
+
+/** 설정을 한 단계 되돌린다 / 다시 한다 (Rust가 기록을 가진다). */
+export async function undo(): Promise<void> {
+  await stepHistory(api.undo);
+}
+export async function redo(): Promise<void> {
+  await stepHistory(api.redo);
+}
+async function stepHistory(call: () => Promise<Config>): Promise<void> {
+  app.notice = null;
+  try {
+    seq++; // 진행 중이던 내 응답은 더 오래된 값이므로 버린다.
+    app.cfg = await call();
+  } catch (e) {
+    fail(e);
+  }
+}
 
 /** 자동 업데이트. 새 버전이 있어도 사용자가 Install을 누르기 전에는 내려받지 않는다. */
 export const update = $state({
