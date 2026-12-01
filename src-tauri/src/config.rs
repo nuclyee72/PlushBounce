@@ -289,21 +289,10 @@ pub struct Config {
     pub dolls: Vec<Doll>,
 }
 
-const HILL: [Pt; 3] = [Pt { x: 0.08, y: 0.78 }, Pt { x: 0.5, y: 0.66 }, Pt { x: 0.92, y: 0.70 }];
-
-/// 모드별 기본 능선. 펫 모드는 작업 표시줄 바로 위(`work_bottom`)의 수평선.
-pub fn default_ridge(mode: Mode, work_bottom: f32) -> [Pt; 3] {
-    match mode {
-        Mode::Wallpaper => HILL,
-        Mode::Pet => {
-            let y = work_bottom.clamp(0.3, 1.0);
-            [Pt { x: 0.08, y }, Pt { x: 0.5, y }, Pt { x: 0.92, y }]
-        }
-    }
-}
-
-fn same_ridge(a: &[Pt; 3], b: &[Pt; 3]) -> bool {
-    a.iter().zip(b).all(|(p, q)| (p.x - q.x).abs() < 1e-4 && (p.y - q.y).abs() < 1e-4)
+/// 기본 능선: 작업 표시줄 바로 위(`work_bottom`)의 수평선. 모드와 상관없이 같다.
+pub fn default_ridge(work_bottom: f32) -> [Pt; 3] {
+    let y = work_bottom.clamp(0.3, 1.0);
+    [Pt { x: 0.08, y }, Pt { x: 0.5, y }, Pt { x: 0.92, y }]
 }
 
 impl Config {
@@ -346,7 +335,7 @@ impl Config {
             },
             lines: vec![Line {
                 id: FIRST_LINE.into(),
-                ridge: default_ridge(Mode::Pet, work_bottom),
+                ridge: default_ridge(work_bottom),
                 near: Near::Left,
                 far_scale: 0.45,
                 overlap: 0.15,
@@ -424,7 +413,7 @@ impl Config {
                 Some(l) => Line { id: FIRST_LINE.into(), ridge: l.ridge, near: l.near, far_scale: l.far_scale, overlap: l.overlap, auto_gap: false },
                 None => Line {
                     id: FIRST_LINE.into(),
-                    ridge: default_ridge(Mode::Pet, 0.955),
+                    ridge: default_ridge(0.955),
                     near: Near::Left,
                     far_scale: 0.45,
                     overlap: 0.15,
@@ -497,20 +486,6 @@ impl Config {
                 d.band = if together { BandId::Full } else { SPREAD[i % SPREAD.len()] };
             }
             i += 1;
-        }
-    }
-
-    /// 모드가 바뀔 때, 능선이 이전 모드의 기본값 그대로면 새 모드의 기본값으로 바꾼다.
-    pub fn follow_mode_change(&mut self, old_mode: Mode, work_bottom: f32) {
-        // 선을 여러 개 만든 뒤에는 사용자가 직접 배치한 것이므로 건드리지 않는다.
-        if old_mode == self.display.mode || self.lines.len() != 1 {
-            return;
-        }
-        let ridge = &mut self.lines[0].ridge;
-        let untouched = same_ridge(ridge, &default_ridge(old_mode, work_bottom))
-            || (old_mode == Mode::Pet && ridge.iter().all(|p| (p.y - ridge[0].y).abs() < 1e-4 && p.y > 0.85));
-        if untouched {
-            *ridge = default_ridge(self.display.mode, work_bottom);
         }
     }
 
@@ -720,19 +695,6 @@ mod tests {
         c.dolls = vec![doll(0)];
         c.normalize();
         assert_eq!(c.dolls[0].band, BandId::Full);
-    }
-
-    #[test]
-    fn ridge_follows_mode_only_when_untouched() {
-        let mut c = Config::default_with(0.95);
-        c.display.mode = Mode::Wallpaper;
-        c.follow_mode_change(Mode::Pet, 0.95);
-        assert!(same_ridge(&c.lines[0].ridge, &HILL));
-
-        c.lines[0].ridge[1].y = 0.4;
-        c.display.mode = Mode::Pet;
-        c.follow_mode_change(Mode::Wallpaper, 0.95);
-        assert!((c.lines[0].ridge[1].y - 0.4).abs() < 1e-6);
     }
 
     #[test]

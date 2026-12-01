@@ -39,9 +39,7 @@ pub fn toggle_edit_mode(app: &AppHandle, state: &Shared) {
 /// 창을 만들 수 있으므로 메인 스레드에서 직접 부르지 않는다.
 pub fn apply_config(app: &AppHandle, state: &Shared, mut new: Config, origin: &str) -> Config {
     let (rebuild, audio_changed) = {
-        let work_bottom = *lock(&state.work_bottom);
         let mut cur = lock(&state.config);
-        new.follow_mode_change(cur.display.mode, work_bottom);
         new.normalize();
         let rebuild = cur.display.mode != new.display.mode || cur.display.monitor != new.display.monitor;
         let audio_changed = cur.audio != new.audio;
