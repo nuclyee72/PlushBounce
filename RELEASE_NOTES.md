@@ -1,4 +1,7 @@
 ## What's new
+- **Fixed: Fade while typing faded dolls when you only clicked a window.** Now only actual typing fades them. Clicking, scrolling, and shortcuts like Alt+Tab don't.
+
+### New in 0.6.0
 - **New action: Hop.** Dolls crouch on the beat and jump up in an arc. Pick it under Dolls → Motion → Action, or for a single doll. "Hop height" sets how high they go.
 - **Undo.** Press Ctrl+Z (⌘Z on Mac) to undo any change, including deleting a doll, and Ctrl+Shift+Z or Ctrl+Y to redo. There are also undo/redo buttons next to the tabs, and an "Undo" button appears right after you delete something.
 - **Fade while typing (Windows, pet mode).** While you type, dolls over the window you're typing in fade out so you can see your text. They come back 4 seconds after you stop. Turn it on or off in Display.
